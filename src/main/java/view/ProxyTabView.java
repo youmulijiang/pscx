@@ -1,0 +1,169 @@
+package view;
+
+import model.DedupStrategy;
+
+import javax.swing.*;
+import java.awt.*;
+
+/**
+ * View component for a single proxy tab.
+ * Contains traffic table (left) and configuration panel (right).
+ */
+public class ProxyTabView extends JPanel {
+    // Left panel - Traffic table
+    private final TrafficTableModel tableModel = new TrafficTableModel();
+    private final JTable trafficTable;
+
+    // Right panel - Controls
+    private final JToggleButton toggleButton;
+    private final JButton cleanButton;
+    private final JComboBox<DedupStrategy> dedupComboBox;
+
+    // Proxy config fields
+    private final JTextField proxyHostField = new JTextField("127.0.0.1");
+    private final JTextField proxyPortField = new JTextField("8080");
+    private final JTextField usernameField = new JTextField();
+    private final JPasswordField passwordField = new JPasswordField();
+    private final JTextField timeoutField = new JTextField("30000");
+    private final JTextField intervalField = new JTextField("100");
+
+    // Filter text areas
+    private final JTextArea domainWhitelistArea = new JTextArea();
+    private final JTextArea domainBlacklistArea = new JTextArea();
+    private final JTextArea suffixWhitelistArea = new JTextArea();
+    private final JTextArea suffixBlacklistArea = new JTextArea();
+
+    // Statistics labels
+    private final JLabel successLabel = new JLabel("0");
+    private final JLabel failureLabel = new JLabel("0");
+    private final JLabel totalLabel = new JLabel("0");
+
+    public ProxyTabView() {
+        setLayout(new BorderLayout());
+
+        // Create traffic table
+        trafficTable = new JTable(tableModel);
+        trafficTable.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
+        trafficTable.getColumnModel().getColumn(2).setPreferredWidth(300); // URL column
+
+        // Create toggle and clean buttons
+        toggleButton = UIBuilder.createToggleButton("Start", "Stop");
+        cleanButton = UIBuilder.createButton("Clean", () -> {});
+
+        // Create dedup combo box
+        dedupComboBox = new JComboBox<>(DedupStrategy.values());
+        dedupComboBox.setSelectedItem(DedupStrategy.URL_AND_METHOD);
+
+        // Build the UI
+        JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,
+                createLeftPanel(), createRightPanel());
+        splitPane.setDividerLocation(600);
+        splitPane.setResizeWeight(0.7);
+
+        add(splitPane, BorderLayout.CENTER);
+    }
+
+    private JScrollPane createLeftPanel() {
+        return new JScrollPane(trafficTable);
+    }
+
+    private JScrollPane createRightPanel() {
+        JPanel panel = new JPanel();
+        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+        panel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+
+        // Control buttons
+        JPanel controlPanel = UIBuilder.createHorizontalPanel(10, toggleButton, cleanButton);
+        controlPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        panel.add(controlPanel);
+        panel.add(Box.createVerticalStrut(10));
+
+        // Dedup strategy
+        JPanel dedupPanel = UIBuilder.createLabeledField("Dedup Strategy:", dedupComboBox);
+        dedupPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        panel.add(dedupPanel);
+        panel.add(Box.createVerticalStrut(10));
+
+        // Proxy config
+        panel.add(createProxyConfigPanel());
+        panel.add(Box.createVerticalStrut(10));
+
+        // Domain filter
+        panel.add(createDomainFilterPanel());
+        panel.add(Box.createVerticalStrut(10));
+
+        // Suffix filter
+        panel.add(createSuffixFilterPanel());
+        panel.add(Box.createVerticalStrut(10));
+
+        // Statistics
+        panel.add(createStatsPanel());
+
+        return new JScrollPane(panel);
+    }
+
+    private JPanel createProxyConfigPanel() {
+        JPanel content = new JPanel(new GridLayout(6, 1, 5, 5));
+        content.add(UIBuilder.createLabeledField("Proxy Host:", proxyHostField));
+        content.add(UIBuilder.createLabeledField("Proxy Port:", proxyPortField));
+        content.add(UIBuilder.createLabeledField("Username:", usernameField));
+        content.add(UIBuilder.createLabeledField("Password:", passwordField));
+        content.add(UIBuilder.createLabeledField("Timeout (ms):", timeoutField));
+        content.add(UIBuilder.createLabeledField("Interval (ms):", intervalField));
+        return UIBuilder.createTitledPanel("Proxy Configuration", content);
+    }
+
+    private JPanel createDomainFilterPanel() {
+        JPanel content = new JPanel(new GridLayout(1, 2, 10, 0));
+        content.add(UIBuilder.createTitledPanel("Whitelist", 
+                UIBuilder.createScrollableTextArea(domainWhitelistArea, 3)));
+        content.add(UIBuilder.createTitledPanel("Blacklist", 
+                UIBuilder.createScrollableTextArea(domainBlacklistArea, 3)));
+        return UIBuilder.createTitledPanel("Domain Filter", content);
+    }
+
+    private JPanel createSuffixFilterPanel() {
+        JPanel content = new JPanel(new GridLayout(1, 2, 10, 0));
+        content.add(UIBuilder.createTitledPanel("Whitelist", 
+                UIBuilder.createScrollableTextArea(suffixWhitelistArea, 3)));
+        content.add(UIBuilder.createTitledPanel("Blacklist", 
+                UIBuilder.createScrollableTextArea(suffixBlacklistArea, 3)));
+        return UIBuilder.createTitledPanel("Suffix Filter", content);
+    }
+
+    private JPanel createStatsPanel() {
+        JPanel content = new JPanel(new GridLayout(1, 3, 10, 0));
+        content.add(createStatItem("Success:", successLabel));
+        content.add(createStatItem("Failure:", failureLabel));
+        content.add(createStatItem("Total:", totalLabel));
+        return UIBuilder.createTitledPanel("Statistics", content);
+    }
+
+    private JPanel createStatItem(String label, JLabel valueLabel) {
+        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        panel.add(new JLabel(label));
+        valueLabel.setFont(valueLabel.getFont().deriveFont(Font.BOLD));
+        panel.add(valueLabel);
+        return panel;
+    }
+
+    // Getters for controller binding
+    public TrafficTableModel getTableModel() { return tableModel; }
+    public JToggleButton getToggleButton() { return toggleButton; }
+    public JButton getCleanButton() { return cleanButton; }
+    public JComboBox<DedupStrategy> getDedupComboBox() { return dedupComboBox; }
+    public JTextField getProxyHostField() { return proxyHostField; }
+    public JTextField getProxyPortField() { return proxyPortField; }
+    public JTextField getUsernameField() { return usernameField; }
+    public JPasswordField getPasswordField() { return passwordField; }
+    public JTextField getTimeoutField() { return timeoutField; }
+    public JTextField getIntervalField() { return intervalField; }
+    public JTextArea getDomainWhitelistArea() { return domainWhitelistArea; }
+    public JTextArea getDomainBlacklistArea() { return domainBlacklistArea; }
+    public JTextArea getSuffixWhitelistArea() { return suffixWhitelistArea; }
+    public JTextArea getSuffixBlacklistArea() { return suffixBlacklistArea; }
+    public JLabel getSuccessLabel() { return successLabel; }
+    public JLabel getFailureLabel() { return failureLabel; }
+    public JLabel getTotalLabel() { return totalLabel; }
+}
+
