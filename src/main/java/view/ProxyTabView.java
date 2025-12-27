@@ -21,7 +21,7 @@ public class ProxyTabView extends JPanel {
 
     // Proxy config fields
     private final JTextField proxyHostField = new JTextField("127.0.0.1");
-    private final JTextField proxyPortField = new JTextField("8080");
+    private final JTextField proxyPortField = new JTextField("8081");
     private final JTextField usernameField = new JTextField();
     private final JPasswordField passwordField = new JPasswordField();
     private final JTextField timeoutField = new JTextField("30000");
@@ -72,16 +72,41 @@ public class ProxyTabView extends JPanel {
         panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
         panel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
 
-        // Control buttons
-        JPanel controlPanel = UIBuilder.createHorizontalPanel(10, toggleButton, cleanButton);
-        controlPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        panel.add(controlPanel);
-        panel.add(Box.createVerticalStrut(10));
+        // Control row: Start, Clean, Dedup Strategy - all in one line with same height
+        JPanel controlRow = new JPanel();
+        controlRow.setLayout(new BoxLayout(controlRow, BoxLayout.X_AXIS));
+        controlRow.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        // Dedup strategy
-        JPanel dedupPanel = UIBuilder.createLabeledField("Dedup Strategy:", dedupComboBox);
-        dedupPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        panel.add(dedupPanel);
+        // Set same height (25px) for all components
+        Dimension buttonSize = new Dimension(70, 25);
+        toggleButton.setPreferredSize(buttonSize);
+        toggleButton.setMinimumSize(buttonSize);
+        toggleButton.setMaximumSize(buttonSize);
+
+        cleanButton.setPreferredSize(buttonSize);
+        cleanButton.setMinimumSize(buttonSize);
+        cleanButton.setMaximumSize(buttonSize);
+
+        controlRow.add(toggleButton);
+        controlRow.add(Box.createHorizontalStrut(10));
+        controlRow.add(cleanButton);
+        controlRow.add(Box.createHorizontalStrut(15));
+
+        // Dedup label and combo box
+        JLabel dedupLabel = new JLabel("Dedup Strategy:");
+        dedupLabel.setPreferredSize(new Dimension(dedupLabel.getPreferredSize().width, 25));
+        controlRow.add(dedupLabel);
+        controlRow.add(Box.createHorizontalStrut(5));
+
+        dedupComboBox.setPreferredSize(new Dimension(150, 25));
+        dedupComboBox.setMaximumSize(new Dimension(200, 25));
+        controlRow.add(dedupComboBox);
+        controlRow.add(Box.createHorizontalGlue());
+
+        // Set max height for the control row
+        controlRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
+
+        panel.add(controlRow);
         panel.add(Box.createVerticalStrut(10));
 
         // Proxy config
@@ -98,6 +123,9 @@ public class ProxyTabView extends JPanel {
 
         // Statistics
         panel.add(createStatsPanel());
+
+        JScrollPane rightScrollPane = new JScrollPane(panel);
+        rightScrollPane.setPreferredSize();
 
         return new JScrollPane(panel);
     }

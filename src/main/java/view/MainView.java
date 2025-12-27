@@ -2,6 +2,8 @@ package view;
 
 import javax.swing.*;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
@@ -11,56 +13,93 @@ import java.util.function.IntConsumer;
 public class MainView extends JPanel {
     private final JTabbedPane tabbedPane;
     private int tabCounter = 0;
-    
+    private boolean isAddingTab = false; // Prevent recursive tab creation
+
     private Consumer<Integer> onTabAdded;
     private IntConsumer onTabClosed;
 
     public MainView() {
         setLayout(new BorderLayout());
-        
+
         tabbedPane = new JTabbedPane();
-        
-        // Add "+" button for creating new tabs
-        JButton addTabButton = new JButton("+");
-        addTabButton.setToolTipText("Add new proxy tab");
-        addTabButton.addActionListener(e -> addNewTab());
-        
-        JPanel topPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        topPanel.add(addTabButton);
-        
-        add(topPanel, BorderLayout.NORTH);
+
+        // Add "+" tab at the end for creating new tabs
+        addPlusTab();
+
         add(tabbedPane, BorderLayout.CENTER);
     }
 
     /**
-     * Add a new proxy tab.
+     * Add the "+" button as a tab at the end.
      */
-    public ProxyTabView addNewTab() {
-        tabCounter++;
-        String tabName = "Proxy " + tabCounter;
-        
-        ProxyTabView tabView = new ProxyTabView();
-        tabbedPane.addTab(tabName, tabView);
-        
-        // Add close button to tab
-        int index = tabbedPane.indexOfComponent(tabView);
-        tabbedPane.setTabComponentAt(index, createTabHeader(tabName, tabView));
-        tabbedPane.setSelectedComponent(tabView);
-        
-        if (onTabAdded != null) {
-            onTabAdded.accept(index);
-        }
-        
-        return tabView;
+    private void addPlusTab() {
+        // Add an empty placeholder panel for the "+" tab
+        JPanel placeholder = new JPanel();
+        tabbedPane.addTab("+", placeholder);
+
+        // Create "+" button as tab header
+        JButton addButton = new JButton("+");
+        addButton.setMargin(new Insets(0, 4, 0, 4));
+        addButton.setBorderPainted(false);
+        addButton.setContentAreaFilled(false);
+        addButton.setFocusPainted(false);
+        addButton.setToolTipText("Add new proxy tab");
+        addButton.addActionListener(e -> addNewTab());
+
+        int plusIndex = tabbedPane.indexOfComponent(placeholder);
+        tabbedPane.setTabComponentAt(plusIndex, addButton);
+
+        // Prevent selecting the "+" tab - switch to add new tab instead
+        tabbedPane.addChangeListener(e -> {
+            if (isAddingTab) return; // Prevent recursive calls
+
+            int selectedIndex = tabbedPane.getSelectedIndex();
+            int plusTabIndex = tabbedPane.getTabCount() - 1;
+            if (selectedIndex == plusTabIndex && tabbedPane.getTabCount() > 1) {
+                // User clicked on "+", create new tab
+                addNewTab();
+            }
+        });
     }
 
     /**
-     * Create tab header with close button.
+     * Add a new proxy tab (inserted before the "+" tab).
+     */
+    public ProxyTabView addNewTab() {
+        if (isAddingTab) return null; // Prevent recursive calls
+
+        isAddingTab = true;
+        try {
+            tabCounter++;
+            String tabName = "Proxy " + tabCounter;
+
+            ProxyTabView tabView = new ProxyTabView();
+
+            // Insert before the "+" tab (which is always at the end)
+            int insertIndex = tabbedPane.getTabCount() - 1;
+            tabbedPane.insertTab(tabName, null, tabView, null, insertIndex);
+
+            // Add close button to tab header
+            tabbedPane.setTabComponentAt(insertIndex, createTabHeader(tabName, tabView));
+            tabbedPane.setSelectedIndex(insertIndex);
+
+            if (onTabAdded != null) {
+                onTabAdded.accept(insertIndex);
+            }
+
+            return tabView;
+        } finally {
+            isAddingTab = false;
+        }
+    }
+
+    /**
+     * Create tab header with close button, double-click and right-click rename support.
      */
     private JPanel createTabHeader(String title, ProxyTabView tabView) {
         JPanel header = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
         header.setOpaque(false);
-        
+
         JLabel titleLabel = new JLabel(title);
         JButton closeButton = new JButton("×");
         closeButton.setMargin(new Insets(0, 4, 0, 4));
@@ -69,7 +108,7 @@ public class MainView extends JPanel {
         closeButton.setContentAreaFilled(false);
         closeButton.setFocusPainted(false);
         closeButton.setToolTipText("Close this tab");
-        
+
         closeButton.addActionListener(e -> {
             int index = tabbedPane.indexOfComponent(tabView);
             if (index >= 0) {
@@ -79,10 +118,66 @@ public class MainView extends JPanel {
                 tabbedPane.removeTabAt(index);
             }
         });
-        
+
+        // Add mouse listener for double-click and right-click rename
+        MouseAdapter renameMouseAdapter = new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                // Double-click to rename
+                if (e.getClickCount() == 2 && SwingUtilities.isLeftMouseButton(e)) {
+                    showRenameDialog(titleLabel);
+                }
+            }
+
+            @Override
+            public void mousePressed(MouseEvent e) {
+                showPopupIfNeeded(e);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                showPopupIfNeeded(e);
+            }
+
+            private void showPopupIfNeeded(MouseEvent e) {
+                if (e.isPopupTrigger()) {
+                    showRenamePopup(e.getComponent(), e.getX(), e.getY(), titleLabel);
+                }
+            }
+        };
+
+        titleLabel.addMouseListener(renameMouseAdapter);
+        header.addMouseListener(renameMouseAdapter);
+
         header.add(titleLabel);
         header.add(closeButton);
         return header;
+    }
+
+    /**
+     * Show rename popup menu.
+     */
+    private void showRenamePopup(Component invoker, int x, int y, JLabel titleLabel) {
+        JPopupMenu popup = new JPopupMenu();
+        JMenuItem renameItem = new JMenuItem("Rename");
+        renameItem.addActionListener(e -> showRenameDialog(titleLabel));
+        popup.add(renameItem);
+        popup.show(invoker, x, y);
+    }
+
+    /**
+     * Show rename dialog.
+     */
+    private void showRenameDialog(JLabel titleLabel) {
+        String currentName = titleLabel.getText();
+        String newName = JOptionPane.showInputDialog(
+                this,
+                "Enter new tab name:",
+                currentName
+        );
+        if (newName != null && !newName.trim().isEmpty()) {
+            titleLabel.setText(newName.trim());
+        }
     }
 
     public JTabbedPane getTabbedPane() {
