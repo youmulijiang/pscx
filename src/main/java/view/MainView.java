@@ -119,18 +119,28 @@ public class MainView extends JPanel {
             }
         });
 
-        // Add mouse listener for double-click and right-click rename
-        MouseAdapter renameMouseAdapter = new MouseAdapter() {
+        // Add mouse listener for right-click rename and tab switching
+        MouseAdapter tabMouseAdapter = new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
-                // Double-click to rename
-                if (e.getClickCount() == 2 && SwingUtilities.isLeftMouseButton(e)) {
-                    showRenameDialog(titleLabel);
+                // Single click to switch tab
+                if (SwingUtilities.isLeftMouseButton(e)) {
+                    int index = tabbedPane.indexOfComponent(tabView);
+                    if (index >= 0) {
+                        tabbedPane.setSelectedIndex(index);
+                    }
                 }
             }
 
             @Override
             public void mousePressed(MouseEvent e) {
+                // Switch tab on mouse press for more responsive feel
+                if (SwingUtilities.isLeftMouseButton(e)) {
+                    int index = tabbedPane.indexOfComponent(tabView);
+                    if (index >= 0) {
+                        tabbedPane.setSelectedIndex(index);
+                    }
+                }
                 showPopupIfNeeded(e);
             }
 
@@ -146,8 +156,8 @@ public class MainView extends JPanel {
             }
         };
 
-        titleLabel.addMouseListener(renameMouseAdapter);
-        header.addMouseListener(renameMouseAdapter);
+        titleLabel.addMouseListener(tabMouseAdapter);
+        header.addMouseListener(tabMouseAdapter);
 
         header.add(titleLabel);
         header.add(closeButton);
