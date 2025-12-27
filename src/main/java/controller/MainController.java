@@ -28,6 +28,9 @@ public class MainController {
     }
 
     private void bindEvents() {
+        // Handle user request to add new tab (from "+" button or clicking "+" tab)
+        mainView.setOnAddTabRequested(this::createNewTab);
+
         // Handle new tab creation
         mainView.setOnTabAdded(index -> {
             // Tab already created by MainView, controller created in createNewTab

@@ -17,6 +17,7 @@ public class MainView extends JPanel {
 
     private Consumer<Integer> onTabAdded;
     private IntConsumer onTabClosed;
+    private Runnable onAddTabRequested; // Callback when user requests to add a new tab
 
     public MainView() {
         setLayout(new BorderLayout());
@@ -44,7 +45,7 @@ public class MainView extends JPanel {
         addButton.setContentAreaFilled(false);
         addButton.setFocusPainted(false);
         addButton.setToolTipText("Add new proxy tab");
-        addButton.addActionListener(e -> addNewTab());
+        addButton.addActionListener(e -> requestAddNewTab());
 
         int plusIndex = tabbedPane.indexOfComponent(placeholder);
         tabbedPane.setTabComponentAt(plusIndex, addButton);
@@ -56,10 +57,19 @@ public class MainView extends JPanel {
             int selectedIndex = tabbedPane.getSelectedIndex();
             int plusTabIndex = tabbedPane.getTabCount() - 1;
             if (selectedIndex == plusTabIndex && tabbedPane.getTabCount() > 1) {
-                // User clicked on "+", create new tab
-                addNewTab();
+                // User clicked on "+", request new tab creation
+                requestAddNewTab();
             }
         });
+    }
+
+    /**
+     * Request to add a new tab. This delegates to the controller via callback.
+     */
+    private void requestAddNewTab() {
+        if (onAddTabRequested != null) {
+            onAddTabRequested.run();
+        }
     }
 
     /**
@@ -200,6 +210,10 @@ public class MainView extends JPanel {
 
     public void setOnTabClosed(IntConsumer callback) {
         this.onTabClosed = callback;
+    }
+
+    public void setOnAddTabRequested(Runnable callback) {
+        this.onAddTabRequested = callback;
     }
 
     public int getTabCount() {
