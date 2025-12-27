@@ -6,14 +6,13 @@ import model.ProxyConfig;
 import model.TrafficEntry;
 import utils.LogUtil;
 
-import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.net.ProxySelector;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpResponse;
-import java.time.Duration;
+import javax.net.ssl.*;
+import java.io.*;
+import java.net.*;
+import java.security.cert.X509Certificate;
 import java.util.Base64;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -103,71 +102,265 @@ public class MirrorService {
     private void processMirrorTask(MirrorTask task) {
         long startTime = System.currentTimeMillis();
         ProxyConfig config = profile.getProxyConfig();
-        
+        String url = task.request.url();
+
         try {
-            HttpClient client = buildHttpClient(config);
-            java.net.http.HttpRequest javaRequest = buildJavaRequest(task.request, config);
-            
-            HttpResponse<byte[]> response = client.send(javaRequest, HttpResponse.BodyHandlers.ofByteArray());
-            
+            int statusCode;
+            int responseLength;
+
+            // Determine if HTTPS or HTTP
+            if (url.toLowerCase().startsWith("https://")) {
+                int[] result = sendHttpsRequest(task.request, config);
+                statusCode = result[0];
+                responseLength = result[1];
+            } else {
+                int[] result = sendHttpRequest(task.request, config);
+                statusCode = result[0];
+                responseLength = result[1];
+            }
+
             long elapsed = System.currentTimeMillis() - startTime;
-            task.entry.setMirrorResult(response.statusCode(), response.body().length, elapsed);
+            task.entry.setMirrorResult(statusCode, responseLength, elapsed);
             profile.incrementSuccess();
-            LogUtil.debug("Mirror success: " + task.request.url() + " -> " + response.statusCode());
-            
+            LogUtil.debug("Mirror success: " + url + " -> " + statusCode);
+
         } catch (Exception e) {
             long elapsed = System.currentTimeMillis() - startTime;
             task.entry.setError(e.getMessage(), elapsed);
             profile.incrementFailure();
-            LogUtil.error("Mirror failed: " + task.request.url(), e);
+            LogUtil.error("Mirror failed: " + url, e);
         }
-        
+
         if (onEntryComplete != null) {
             onEntryComplete.accept(task.entry);
         }
     }
 
-    private HttpClient buildHttpClient(ProxyConfig config) {
-        return HttpClient.newBuilder()
-                .proxy(ProxySelector.of(new InetSocketAddress(config.getHost(), config.getPort())))
-                .connectTimeout(Duration.ofMillis(config.getTimeout()))
-                .build();
+    /**
+     * Send HTTPS request through proxy.
+     * @return int array: [statusCode, responseLength]
+     */
+    private int[] sendHttpsRequest(HttpRequest burpRequest, ProxyConfig config) throws Exception {
+        HttpsURLConnection conn = null;
+        OutputStream out = null;
+        InputStream in = null;
+
+        try {
+            URL url = new URL(burpRequest.url());
+
+            // Setup SSL context to trust all certificates
+            SSLContext sc = SSLContext.getInstance("TLS");
+            sc.init(null, new TrustManager[]{new TrustAllManager()}, new java.security.SecureRandom());
+
+            // Create proxy
+            Proxy proxy = new Proxy(Proxy.Type.HTTP, new InetSocketAddress(config.getHost(), config.getPort()));
+
+            // Open connection through proxy
+            conn = (HttpsURLConnection) url.openConnection(proxy);
+            conn.setSSLSocketFactory(sc.getSocketFactory());
+            conn.setHostnameVerifier(new TrustAllHostnameVerifier());
+
+            // Set timeouts
+            conn.setConnectTimeout(config.getTimeout());
+            conn.setReadTimeout(config.getTimeout());
+
+            // Set proxy authentication if configured
+            if (config.hasAuth()) {
+                String auth = config.getUsername() + ":" + config.getPassword();
+                String encoded = Base64.getEncoder().encodeToString(auth.getBytes());
+                conn.setRequestProperty("Proxy-Authorization", "Basic " + encoded);
+            }
+
+            // Copy headers from Burp request
+            setRequestHeaders(conn, burpRequest);
+
+            // Set request method and body
+            String method = burpRequest.method();
+            byte[] body = burpRequest.body().getBytes();
+
+            if ("POST".equalsIgnoreCase(method) || "PUT".equalsIgnoreCase(method) || body.length > 0) {
+                conn.setDoOutput(true);
+                conn.setDoInput(true);
+                conn.setRequestMethod(method);
+
+                if (body.length > 0) {
+                    out = conn.getOutputStream();
+                    out.write(body);
+                    out.flush();
+                }
+            } else {
+                conn.setDoOutput(false);
+                conn.setDoInput(true);
+                conn.setRequestMethod(method);
+                conn.connect();
+            }
+
+            // Read response
+            int statusCode = conn.getResponseCode();
+            int responseLength = 0;
+
+            try {
+                in = conn.getInputStream();
+            } catch (IOException e) {
+                in = conn.getErrorStream();
+            }
+
+            if (in != null) {
+                byte[] buffer = new byte[4096];
+                int bytesRead;
+                while ((bytesRead = in.read(buffer)) != -1) {
+                    responseLength += bytesRead;
+                }
+            }
+
+            return new int[]{statusCode, responseLength};
+
+        } finally {
+            closeQuietly(out);
+            closeQuietly(in);
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
     }
 
-    private java.net.http.HttpRequest buildJavaRequest(HttpRequest burpRequest, ProxyConfig config) {
-        java.net.http.HttpRequest.Builder builder = java.net.http.HttpRequest.newBuilder()
-                .uri(URI.create(burpRequest.url()))
-                .timeout(Duration.ofMillis(config.getTimeout()));
+    /**
+     * Send HTTP request through proxy.
+     * @return int array: [statusCode, responseLength]
+     */
+    private int[] sendHttpRequest(HttpRequest burpRequest, ProxyConfig config) throws Exception {
+        HttpURLConnection conn = null;
+        OutputStream out = null;
+        InputStream in = null;
 
-        // Add proxy authentication if configured
-        if (config.hasAuth()) {
-            String auth = config.getUsername() + ":" + config.getPassword();
-            String encoded = Base64.getEncoder().encodeToString(auth.getBytes());
-            builder.header("Proxy-Authorization", "Basic " + encoded);
+        try {
+            URL url = new URL(burpRequest.url());
+
+            // Create proxy
+            Proxy proxy = new Proxy(Proxy.Type.HTTP, new InetSocketAddress(config.getHost(), config.getPort()));
+
+            // Open connection through proxy
+            conn = (HttpURLConnection) url.openConnection(proxy);
+
+            // Set timeouts
+            conn.setConnectTimeout(config.getTimeout());
+            conn.setReadTimeout(config.getTimeout());
+
+            // Set proxy authentication if configured
+            if (config.hasAuth()) {
+                String auth = config.getUsername() + ":" + config.getPassword();
+                String encoded = Base64.getEncoder().encodeToString(auth.getBytes());
+                conn.setRequestProperty("Proxy-Authorization", "Basic " + encoded);
+            }
+
+            // Copy headers from Burp request
+            setRequestHeaders(conn, burpRequest);
+
+            // Set request method and body
+            String method = burpRequest.method();
+            byte[] body = burpRequest.body().getBytes();
+
+            if ("POST".equalsIgnoreCase(method) || "PUT".equalsIgnoreCase(method) || body.length > 0) {
+                conn.setDoOutput(true);
+                conn.setDoInput(true);
+                conn.setRequestMethod(method);
+
+                if (body.length > 0) {
+                    out = conn.getOutputStream();
+                    out.write(body);
+                    out.flush();
+                }
+            } else {
+                conn.setDoOutput(false);
+                conn.setDoInput(true);
+                conn.setRequestMethod(method);
+                conn.connect();
+            }
+
+            // Read response
+            int statusCode = conn.getResponseCode();
+            int responseLength = 0;
+
+            try {
+                in = conn.getInputStream();
+            } catch (IOException e) {
+                in = conn.getErrorStream();
+            }
+
+            if (in != null) {
+                byte[] buffer = new byte[4096];
+                int bytesRead;
+                while ((bytesRead = in.read(buffer)) != -1) {
+                    responseLength += bytesRead;
+                }
+            }
+
+            return new int[]{statusCode, responseLength};
+
+        } finally {
+            closeQuietly(out);
+            closeQuietly(in);
+            if (conn != null) {
+                conn.disconnect();
+            }
         }
+    }
 
-        // Copy headers from Burp request
+    /**
+     * Set request headers from Burp request to HttpURLConnection.
+     */
+    private void setRequestHeaders(HttpURLConnection conn, HttpRequest burpRequest) {
+        // Headers to skip (hop-by-hop headers)
+        Set<String> skipHeaders = new HashSet<>();
+        skipHeaders.add("connection");
+        skipHeaders.add("proxy-connection");
+        skipHeaders.add("transfer-encoding");
+        skipHeaders.add("content-length"); // Will be set automatically
+        skipHeaders.add("host"); // Will be set automatically
+
         burpRequest.headers().forEach(header -> {
             String name = header.name();
-            // Skip hop-by-hop headers
-            if (!name.equalsIgnoreCase("Connection") && 
-                !name.equalsIgnoreCase("Proxy-Connection") &&
-                !name.equalsIgnoreCase("Transfer-Encoding")) {
-                builder.header(name, header.value());
+            if (!skipHeaders.contains(name.toLowerCase())) {
+                conn.setRequestProperty(name, header.value());
             }
         });
+    }
 
-        // Set method and body
-        String method = burpRequest.method();
-        byte[] body = burpRequest.body().getBytes();
-        
-        if (body.length > 0) {
-            builder.method(method, java.net.http.HttpRequest.BodyPublishers.ofByteArray(body));
-        } else {
-            builder.method(method, java.net.http.HttpRequest.BodyPublishers.noBody());
+    private void closeQuietly(Closeable closeable) {
+        if (closeable != null) {
+            try {
+                closeable.close();
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    /**
+     * Trust manager that accepts all certificates.
+     */
+    private static class TrustAllManager implements X509TrustManager {
+        @Override
+        public void checkClientTrusted(X509Certificate[] chain, String authType) {
         }
 
-        return builder.build();
+        @Override
+        public void checkServerTrusted(X509Certificate[] chain, String authType) {
+        }
+
+        @Override
+        public X509Certificate[] getAcceptedIssuers() {
+            return new X509Certificate[0];
+        }
+    }
+
+    /**
+     * Hostname verifier that accepts all hostnames.
+     */
+    private static class TrustAllHostnameVerifier implements HostnameVerifier {
+        @Override
+        public boolean verify(String hostname, SSLSession session) {
+            return true;
+        }
     }
 
     public void clearQueue() {
