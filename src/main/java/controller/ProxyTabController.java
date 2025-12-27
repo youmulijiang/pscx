@@ -81,9 +81,17 @@ public class ProxyTabController {
 
     private void onProfileChange(PropertyChangeEvent evt) {
         SwingUtilities.invokeLater(() -> {
+            // Update statistics labels
             view.getSuccessLabel().setText(String.valueOf(profile.getSuccessCount()));
             view.getFailureLabel().setText(String.valueOf(profile.getFailureCount()));
             view.getTotalLabel().setText(String.valueOf(profile.getTotalCount()));
+
+            // Handle enabled state change - disable/enable config fields
+            if ("enabled".equals(evt.getPropertyName())) {
+                boolean enabled = (Boolean) evt.getNewValue();
+                // When mirroring is enabled, config fields should NOT be editable
+                view.setConfigEditable(!enabled);
+            }
         });
     }
 

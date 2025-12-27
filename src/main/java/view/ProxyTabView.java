@@ -67,7 +67,7 @@ public class ProxyTabView extends JPanel {
         return new JScrollPane(trafficTable);
     }
 
-    private JScrollPane createRightPanel() {
+    private JComponent createRightPanel() {
         JPanel panel = new JPanel();
         panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
         panel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
@@ -124,10 +124,8 @@ public class ProxyTabView extends JPanel {
         // Statistics
         panel.add(createStatsPanel());
 
-        JScrollPane rightScrollPane = new JScrollPane(panel);
-        rightScrollPane.setPreferredSize();
 
-        return new JScrollPane(panel);
+        return panel;
     }
 
     private JPanel createProxyConfigPanel() {
@@ -173,6 +171,54 @@ public class ProxyTabView extends JPanel {
         valueLabel.setFont(valueLabel.getFont().deriveFont(Font.BOLD));
         panel.add(valueLabel);
         return panel;
+    }
+
+    // Default background colors for editable/non-editable state
+    private static final Color DISABLED_BG = new Color(240, 240, 240);
+    private Color defaultTextFieldBg;
+    private Color defaultTextAreaBg;
+
+    /**
+     * Set whether configuration fields are editable.
+     * When mirroring is started, all config fields should be disabled with gray background.
+     * @param editable true to enable editing, false to disable
+     */
+    public void setConfigEditable(boolean editable) {
+        // Cache default background colors on first call
+        if (defaultTextFieldBg == null) {
+            defaultTextFieldBg = proxyHostField.getBackground();
+            defaultTextAreaBg = domainWhitelistArea.getBackground();
+        }
+
+        Color textFieldBg = editable ? defaultTextFieldBg : DISABLED_BG;
+        Color textAreaBg = editable ? defaultTextAreaBg : DISABLED_BG;
+
+        // Proxy config fields
+        setTextFieldEditable(proxyHostField, editable, textFieldBg);
+        setTextFieldEditable(proxyPortField, editable, textFieldBg);
+        setTextFieldEditable(usernameField, editable, textFieldBg);
+        setTextFieldEditable(passwordField, editable, textFieldBg);
+        setTextFieldEditable(timeoutField, editable, textFieldBg);
+        setTextFieldEditable(intervalField, editable, textFieldBg);
+
+        // Filter text areas
+        setTextAreaEditable(domainWhitelistArea, editable, textAreaBg);
+        setTextAreaEditable(domainBlacklistArea, editable, textAreaBg);
+        setTextAreaEditable(suffixWhitelistArea, editable, textAreaBg);
+        setTextAreaEditable(suffixBlacklistArea, editable, textAreaBg);
+
+        // Dedup strategy combo box
+        dedupComboBox.setEnabled(editable);
+    }
+
+    private void setTextFieldEditable(JTextField field, boolean editable, Color bg) {
+        field.setEditable(editable);
+        field.setBackground(bg);
+    }
+
+    private void setTextAreaEditable(JTextArea area, boolean editable, Color bg) {
+        area.setEditable(editable);
+        area.setBackground(bg);
     }
 
     // Getters for controller binding
