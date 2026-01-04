@@ -1,14 +1,14 @@
 package controller;
 
 import burp.api.montoya.http.message.requests.HttpRequest;
-import model.DedupStrategy;
 import model.FilterConfig;
 import model.MirrorProfile;
 import model.ProxyConfig;
 import model.TrafficEntry;
-import service.DedupService;
 import service.FilterService;
 import service.MirrorService;
+import service.dedup.DeduplicationStrategy;
+import service.dedup.DeduplicationStrategyFactory;
 import utils.LogUtil;
 import view.ProxyTabView;
 
@@ -23,14 +23,17 @@ public class ProxyTabController {
     private final MirrorProfile profile;
     private final ProxyTabView view;
     private final FilterService filterService;
-    private final DedupService dedupService;
     private final MirrorService mirrorService;
+
+    // Current deduplication strategy instance (each tab has its own)
+    private DeduplicationStrategy dedupStrategy;
 
     public ProxyTabController(ProxyTabView view) {
         this.view = view;
         this.profile = new MirrorProfile();
         this.filterService = new FilterService(profile.getFilterConfig());
-        this.dedupService = new DedupService(profile.getDedupStrategy());
+        this.dedupStrategy = DeduplicationStrategyFactory.createStrategy(
+            profile.getDedupStrategy().getId());
         this.mirrorService = new MirrorService(profile);
 
         bindEvents();
@@ -55,7 +58,7 @@ public class ProxyTabController {
         // Clean button - clear traffic and stats
         view.getCleanButton().addActionListener(e -> {
             view.getTableModel().clear();
-            dedupService.clear();
+            dedupStrategy.clear();
             mirrorService.clearQueue();
             profile.resetStats();
             LogUtil.debug("Traffic cleared");
@@ -63,9 +66,12 @@ public class ProxyTabController {
 
         // Dedup strategy change
         view.getDedupComboBox().addActionListener(e -> {
-            DedupStrategy strategy = (DedupStrategy) view.getDedupComboBox().getSelectedItem();
-            profile.setDedupStrategy(strategy);
-            dedupService.setStrategy(strategy);
+            DeduplicationStrategy selectedStrategy = (DeduplicationStrategy) view.getDedupComboBox().getSelectedItem();
+            if (selectedStrategy != null) {
+                profile.setDedupStrategy(selectedStrategy);
+                // Create a new strategy instance for this tab
+                dedupStrategy = DeduplicationStrategyFactory.createStrategy(selectedStrategy.getId());
+            }
         });
 
         // Mirror service callback - update table when entry completes
@@ -108,9 +114,7 @@ public class ProxyTabController {
         proxyConfig.setIntervalTime(parseIntSafe(view.getIntervalField().getText(), 100));
 
         FilterConfig filterConfig = profile.getFilterConfig();
-        filterConfig.setDomainWhitelist(FilterConfig.parseTextToSet(view.getDomainWhitelistArea().getText()));
         filterConfig.setDomainBlacklist(FilterConfig.parseTextToSet(view.getDomainBlacklistArea().getText()));
-        filterConfig.setSuffixWhitelist(FilterConfig.parseTextToSet(view.getSuffixWhitelistArea().getText()));
         filterConfig.setSuffixBlacklist(FilterConfig.parseTextToSet(view.getSuffixBlacklistArea().getText()));
     }
 
@@ -139,13 +143,68 @@ public class ProxyTabController {
             return;
         }
 
-        // Apply deduplication
-        if (dedupService.isDuplicate(method, url, null)) {
+        // Apply deduplication using strategy pattern
+        String bodyHash = calculateBodyHash(request);
+        if (dedupStrategy.isDuplicate(request, method, url, bodyHash)) {
             return;
         }
 
         // Enqueue for mirroring
         mirrorService.enqueue(request, responseStatus, responseLength);
+    }
+
+    /**
+     * Force handle traffic without checking enabled state.
+     * Used by context menu to send selected requests directly.
+     * Still applies filters and deduplication.
+     */
+    public void forceHandleTraffic(HttpRequest request, int responseStatus, int responseLength) {
+        // Ensure mirror service is started
+        if (!profile.isEnabled()) {
+            mirrorService.start();
+        }
+
+        String host = request.httpService().host();
+        String path = request.pathWithoutQuery();
+        String url = request.url();
+        String method = request.method();
+
+        // Apply filters
+        if (!filterService.shouldProcess(host, path)) {
+            LogUtil.debug("Request filtered out: " + url);
+            return;
+        }
+
+        // Apply deduplication using strategy pattern
+        String bodyHash = calculateBodyHash(request);
+        if (dedupStrategy.isDuplicate(request, method, url, bodyHash)) {
+            LogUtil.debug("Request deduplicated: " + url);
+            return;
+        }
+
+        // Enqueue for mirroring
+        mirrorService.enqueue(request, responseStatus, responseLength);
+        LogUtil.debug("Force enqueued request: " + url);
+    }
+
+    /**
+     * Calculate MD5 hash of request body for deduplication.
+     */
+    private String calculateBodyHash(HttpRequest request) {
+        if (request.body() == null || request.body().length() == 0) {
+            return null;
+        }
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("MD5");
+            byte[] digest = md.digest(request.body().getBytes());
+            StringBuilder sb = new StringBuilder();
+            for (byte b : digest) {
+                sb.append(String.format("%02x", b));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /**

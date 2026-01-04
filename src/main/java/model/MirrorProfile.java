@@ -1,5 +1,8 @@
 package model;
 
+import service.dedup.DeduplicationStrategy;
+import service.dedup.DeduplicationStrategyFactory;
+
 import java.beans.PropertyChangeListener;
 import java.beans.PropertyChangeSupport;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -10,11 +13,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public class MirrorProfile {
     private final PropertyChangeSupport pcs = new PropertyChangeSupport(this);
-    
+
     private boolean enabled = false;
     private ProxyConfig proxyConfig = new ProxyConfig();
     private FilterConfig filterConfig = new FilterConfig();
-    private DedupStrategy dedupStrategy = DedupStrategy.URL_AND_METHOD;
+    private DeduplicationStrategy dedupStrategy = DeduplicationStrategyFactory.getDefaultStrategy();
     
     // Statistics (thread-safe)
     private final AtomicInteger successCount = new AtomicInteger(0);
@@ -35,8 +38,8 @@ public class MirrorProfile {
     public FilterConfig getFilterConfig() { return filterConfig; }
     public void setFilterConfig(FilterConfig filterConfig) { this.filterConfig = filterConfig; }
 
-    public DedupStrategy getDedupStrategy() { return dedupStrategy; }
-    public void setDedupStrategy(DedupStrategy dedupStrategy) { this.dedupStrategy = dedupStrategy; }
+    public DeduplicationStrategy getDedupStrategy() { return dedupStrategy; }
+    public void setDedupStrategy(DeduplicationStrategy dedupStrategy) { this.dedupStrategy = dedupStrategy; }
 
     // Statistics methods
     public int getSuccessCount() { return successCount.get(); }

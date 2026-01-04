@@ -224,5 +224,30 @@ public class MainView extends JPanel {
         Component comp = tabbedPane.getComponentAt(index);
         return comp instanceof ProxyTabView ? (ProxyTabView) comp : null;
     }
+
+    /**
+     * Get the name of a tab at the specified index.
+     * The name is stored in the JLabel within the tab header.
+     * @param index Tab index
+     * @return Tab name, or null if not found
+     */
+    public String getTabName(int index) {
+        if (index < 0 || index >= tabbedPane.getTabCount()) {
+            return null;
+        }
+
+        Component tabComponent = tabbedPane.getTabComponentAt(index);
+        if (tabComponent instanceof JPanel) {
+            JPanel header = (JPanel) tabComponent;
+            for (Component comp : header.getComponents()) {
+                if (comp instanceof JLabel) {
+                    return ((JLabel) comp).getText();
+                }
+            }
+        }
+
+        // Fallback to tab title
+        return tabbedPane.getTitleAt(index);
+    }
 }
 

@@ -7,7 +7,9 @@ import view.MainView;
 import view.ProxyTabView;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Main controller managing all proxy tabs and traffic distribution.
@@ -75,6 +77,32 @@ public class MainController {
      */
     public MainView getMainView() {
         return mainView;
+    }
+
+    /**
+     * Get all tab names with their indices.
+     * @return Map of tab index to tab name
+     */
+    public Map<Integer, String> getTabNames() {
+        Map<Integer, String> tabNames = new LinkedHashMap<>();
+        for (int i = 0; i < tabControllers.size(); i++) {
+            String name = mainView.getTabName(i);
+            if (name != null) {
+                tabNames.put(i, name);
+            }
+        }
+        return tabNames;
+    }
+
+    /**
+     * Send traffic to a specific tab by index.
+     * This is used by the context menu to send selected requests to a specific tab.
+     */
+    public void sendToTab(int tabIndex, HttpRequest request, int responseStatus, int responseLength) {
+        if (tabIndex >= 0 && tabIndex < tabControllers.size()) {
+            ProxyTabController controller = tabControllers.get(tabIndex);
+            controller.forceHandleTraffic(request, responseStatus, responseLength);
+        }
     }
 
     /**

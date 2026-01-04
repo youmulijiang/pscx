@@ -1,9 +1,13 @@
 package view;
 
-import model.DedupStrategy;
+import service.dedup.DeduplicationStrategy;
+import service.dedup.DeduplicationStrategyFactory;
 
 import javax.swing.*;
 import java.awt.*;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
+import java.util.List;
 
 /**
  * View component for a single proxy tab.
@@ -17,7 +21,7 @@ public class ProxyTabView extends JPanel {
     // Right panel - Controls
     private final JToggleButton toggleButton;
     private final JButton cleanButton;
-    private final JComboBox<DedupStrategy> dedupComboBox;
+    private final JComboBox<DeduplicationStrategy> dedupComboBox;
 
     // Proxy config fields
     private final JTextField proxyHostField = new JTextField("127.0.0.1");
@@ -27,11 +31,10 @@ public class ProxyTabView extends JPanel {
     private final JTextField timeoutField = new JTextField("30000");
     private final JTextField intervalField = new JTextField("100");
 
-    // Filter text areas
-    private final JTextArea domainWhitelistArea = new JTextArea();
+    // Filter text areas (only blacklists)
     private final JTextArea domainBlacklistArea = new JTextArea();
-    private final JTextArea suffixWhitelistArea = new JTextArea();
-    private final JTextArea suffixBlacklistArea = new JTextArea();
+    private final JTextArea suffixBlacklistArea = new JTextArea(
+            "js\ncss\njpeg\ngif\njpg\npng\npdf\nrar\nzip\ndocx\ndoc\nsvg\nico\nwoff\nwoff2\nttf\notf");
 
     // Statistics labels
     private final JLabel successLabel = new JLabel("0");
@@ -50,16 +53,26 @@ public class ProxyTabView extends JPanel {
         toggleButton = UIBuilder.createToggleButton("Start", "Stop");
         cleanButton = UIBuilder.createButton("Clean", () -> {});
 
-        // Create dedup combo box
-        dedupComboBox = new JComboBox<>(DedupStrategy.values());
-        dedupComboBox.setSelectedItem(DedupStrategy.URL_AND_METHOD);
+        // Create dedup combo box with all available strategies
+        List<DeduplicationStrategy> strategies = DeduplicationStrategyFactory.getAllStrategies();
+        dedupComboBox = new JComboBox<>(strategies.toArray(new DeduplicationStrategy[0]));
+        dedupComboBox.setSelectedItem(DeduplicationStrategyFactory.getDefaultStrategy());
 
         // Build the UI
         JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,
                 createLeftPanel(), createRightPanel());
-        splitPane.setDividerLocation(600);
-        splitPane.setResizeWeight(0.7);
 
+        // 使用 ComponentListener 延迟设置分隔条位置（组件显示后才能正确计算）
+        splitPane.addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                splitPane.setDividerLocation(0.65); // 左边占65%
+                splitPane.removeComponentListener(this); // 只执行一次
+            }
+        });
+
+        // 控制容器 resize 时，左边尽量扩展
+        splitPane.setResizeWeight(1); // 左边面板优先拉伸
         add(splitPane, BorderLayout.CENTER);
     }
 
@@ -140,21 +153,15 @@ public class ProxyTabView extends JPanel {
     }
 
     private JPanel createDomainFilterPanel() {
-        JPanel content = new JPanel(new GridLayout(1, 2, 10, 0));
-        content.add(UIBuilder.createTitledPanel("Whitelist", 
-                UIBuilder.createScrollableTextArea(domainWhitelistArea, 3)));
-        content.add(UIBuilder.createTitledPanel("Blacklist", 
-                UIBuilder.createScrollableTextArea(domainBlacklistArea, 3)));
-        return UIBuilder.createTitledPanel("Domain Filter", content);
+        JPanel content = new JPanel(new BorderLayout());
+        content.add(UIBuilder.createScrollableTextArea(domainBlacklistArea, 3), BorderLayout.CENTER);
+        return UIBuilder.createTitledPanel("Domain Blacklist", content);
     }
 
     private JPanel createSuffixFilterPanel() {
-        JPanel content = new JPanel(new GridLayout(1, 2, 10, 0));
-        content.add(UIBuilder.createTitledPanel("Whitelist", 
-                UIBuilder.createScrollableTextArea(suffixWhitelistArea, 3)));
-        content.add(UIBuilder.createTitledPanel("Blacklist", 
-                UIBuilder.createScrollableTextArea(suffixBlacklistArea, 3)));
-        return UIBuilder.createTitledPanel("Suffix Filter", content);
+        JPanel content = new JPanel(new BorderLayout());
+        content.add(UIBuilder.createScrollableTextArea(suffixBlacklistArea, 3), BorderLayout.CENTER);
+        return UIBuilder.createTitledPanel("Suffix Blacklist", content);
     }
 
     private JPanel createStatsPanel() {
@@ -187,7 +194,7 @@ public class ProxyTabView extends JPanel {
         // Cache default background colors on first call
         if (defaultTextFieldBg == null) {
             defaultTextFieldBg = proxyHostField.getBackground();
-            defaultTextAreaBg = domainWhitelistArea.getBackground();
+            defaultTextAreaBg = domainBlacklistArea.getBackground();
         }
 
         Color textFieldBg = editable ? defaultTextFieldBg : DISABLED_BG;
@@ -201,10 +208,8 @@ public class ProxyTabView extends JPanel {
         setTextFieldEditable(timeoutField, editable, textFieldBg);
         setTextFieldEditable(intervalField, editable, textFieldBg);
 
-        // Filter text areas
-        setTextAreaEditable(domainWhitelistArea, editable, textAreaBg);
+        // Filter text areas (only blacklists)
         setTextAreaEditable(domainBlacklistArea, editable, textAreaBg);
-        setTextAreaEditable(suffixWhitelistArea, editable, textAreaBg);
         setTextAreaEditable(suffixBlacklistArea, editable, textAreaBg);
 
         // Dedup strategy combo box
@@ -225,16 +230,14 @@ public class ProxyTabView extends JPanel {
     public TrafficTableModel getTableModel() { return tableModel; }
     public JToggleButton getToggleButton() { return toggleButton; }
     public JButton getCleanButton() { return cleanButton; }
-    public JComboBox<DedupStrategy> getDedupComboBox() { return dedupComboBox; }
+    public JComboBox<DeduplicationStrategy> getDedupComboBox() { return dedupComboBox; }
     public JTextField getProxyHostField() { return proxyHostField; }
     public JTextField getProxyPortField() { return proxyPortField; }
     public JTextField getUsernameField() { return usernameField; }
     public JPasswordField getPasswordField() { return passwordField; }
     public JTextField getTimeoutField() { return timeoutField; }
     public JTextField getIntervalField() { return intervalField; }
-    public JTextArea getDomainWhitelistArea() { return domainWhitelistArea; }
     public JTextArea getDomainBlacklistArea() { return domainBlacklistArea; }
-    public JTextArea getSuffixWhitelistArea() { return suffixWhitelistArea; }
     public JTextArea getSuffixBlacklistArea() { return suffixBlacklistArea; }
     public JLabel getSuccessLabel() { return successLabel; }
     public JLabel getFailureLabel() { return failureLabel; }

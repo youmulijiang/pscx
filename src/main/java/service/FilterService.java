@@ -4,7 +4,7 @@ import model.FilterConfig;
 import utils.LogUtil;
 
 /**
- * Service for filtering traffic based on domain and suffix rules.
+ * Service for filtering traffic based on domain and suffix blacklist rules.
  */
 public class FilterService {
     private final FilterConfig config;
@@ -24,17 +24,7 @@ public class FilterService {
         if (host == null) return false;
         final String hostLower = host.toLowerCase();
 
-        // If whitelist is not empty, host must match whitelist
-        if (!config.getDomainWhitelist().isEmpty()) {
-            boolean inWhitelist = config.getDomainWhitelist().stream()
-                    .anyMatch(pattern -> matchesPattern(hostLower, pattern));
-            if (!inWhitelist) {
-                LogUtil.debug("Domain not in whitelist: " + hostLower);
-                return false;
-            }
-        }
-
-        // Check blacklist
+        // Check blacklist only
         boolean inBlacklist = config.getDomainBlacklist().stream()
                 .anyMatch(pattern -> matchesPattern(hostLower, pattern));
         if (inBlacklist) {
@@ -48,20 +38,12 @@ public class FilterService {
     private boolean matchesSuffixFilter(String path) {
         if (path == null) return true;
         path = path.toLowerCase();
-        
+
         // Extract suffix from path
         String suffix = extractSuffix(path);
         if (suffix.isEmpty()) return true;
 
-        // If whitelist is not empty, suffix must match whitelist
-        if (!config.getSuffixWhitelist().isEmpty()) {
-            if (!config.getSuffixWhitelist().contains(suffix)) {
-                LogUtil.debug("Suffix not in whitelist: " + suffix);
-                return false;
-            }
-        }
-
-        // Check blacklist
+        // Check blacklist only
         if (config.getSuffixBlacklist().contains(suffix)) {
             LogUtil.debug("Suffix in blacklist: " + suffix);
             return false;
@@ -76,10 +58,10 @@ public class FilterService {
         if (queryIndex > 0) {
             path = path.substring(0, queryIndex);
         }
-        
+
         int lastDot = path.lastIndexOf('.');
         int lastSlash = path.lastIndexOf('/');
-        
+
         if (lastDot > lastSlash && lastDot < path.length() - 1) {
             return path.substring(lastDot + 1);
         }
